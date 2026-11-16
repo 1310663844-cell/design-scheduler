@@ -1,0 +1,11 @@
+import {build} from 'esbuild';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+const result = await build({entryPoints:['App.jsx'],bundle:true,minify:true,write:false,format:'iife',target:'es2022',define:{'process.env.NODE_ENV':'"production"'},legalComments:'none',metafile:true});
+const script = result.outputFiles[0].text.replaceAll('</script','<\\/script');
+const css = await readFile('styles.css','utf8');
+const fragment = '<div id="dw-ant-root"><p role="status">正在加载知识中心…</p></div>\n<style>'+css+'</style>\n<script>'+script+'</script>\n';
+await mkdir('dist',{recursive:true});
+await writeFile('dist/index.html','<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Deepology 知识中心</title><style>body{margin:0;padding:0}button,input,textarea,select{font-family:inherit}</style></head><body>'+fragment+'</body></html>');
+await writeFile('/Users/bian/.codex/visualizations/2026/11/11/01a1c826-e229-7cc2-848b-b816d75935c0/knowledge-center.html',fragment);
+console.log(JSON.stringify({bytes:Buffer.byteLength(fragment),actualAntDesignInputs:Object.keys(result.metafile.inputs).filter(name=>name.includes('/antd/es/')).length,selfContained:true}));
+if(Buffer.byteLength(fragment)>1000000)throw new Error('Preview exceeds 1 MB');

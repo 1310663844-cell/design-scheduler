@@ -1,0 +1,25 @@
+{
+  "name": "design-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "@ant-design/icons": "6.3.4",
+    "@netlify/database": "2.0.3",
+    "@netlify/identity": "2.0.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "@electric-sql/pglite": "0.5.16"
+  },
+  "packageManager": "pnpm@11.25.0"
+}

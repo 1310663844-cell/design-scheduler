@@ -1,0 +1,17 @@
+{
+  "platform": "netlify",
+  "site_id": "43a3b0f4-758f-4c70-b05d-13b2989d8e25",
+  "site_name": "design-scheduler-bian",
+  "github_repository": "https://github.com/1310663844-cell/design-scheduler",
+  "deployed": false,
+  "identity_configured": false,
+  "owner_role": "scheduler_owner",
+  "local_checks": "7 tests and production build passed",
+  "pending": [
+    "Grant GitHub integration write access to the new repository",
+    "Connect repository to existing Netlify project",
+    "Enable Netlify Identity and grant owner role",
+    "Verify live deployment and login"
+  ],
+  "github_upload_status": "blocked: GitHub integration returned 403 Resource not accessible by integration"
+}
