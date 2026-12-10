@@ -26,9 +26,29 @@ export function draft(form){
  const params=new URLSearchParams({title:'[设计需求] '+form.title,body:'需求方：'+form.owner+'\n期望日期：'+form.wanted+'\n\n'+(form.note||'')});
  return repo+'/issues/new?'+params;
 }
-export async function schedule(){return mergeIssues((await readFile()).rows)}
-async function mergeIssues(rows,token){
- const items=rows.filter(x=>!x.id.startsWith('issue-'));
+const issueCacheKey='forma-schedule-public-issues-v1';
+let cachedIssues=[];
+try{
+ const stored=JSON.parse(localStorage.getItem(issueCacheKey));
+ if(Array.isArray(stored))cachedIssues=stored;
+}catch{}
+export async function schedule(token,publish){
+ let rows;
+ if(token){
+  rows=(await readFile(token)).rows;
+ }else{
+  const response=await fetch('./requests.json',{cache:'no-cache',signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('已发布的排期文件读取失败');
+  rows=await response.json();
+ }
+ publish(combine(rows,cachedIssues));
+ const issues=await loadIssues(token);
+ cachedIssues=issues;
+ try{localStorage.setItem(issueCacheKey,JSON.stringify(issues))}catch{}
+ return combine(rows,issues);
+}
+async function loadIssues(token){
+ const requests=[];
  let url=api+'/issues?state=open&sort=created&direction=asc&per_page=100';
  while(url){
  const r=await githubRequest(url,{headers:token&&new URL(url).origin==='https://api.github.com'?{Authorization:'Bearer '+token}:{}});
@@ -38,12 +58,19 @@ async function mergeIssues(rows,token){
  if(issue.pull_request||!issue.title.startsWith('[设计需求] '))continue;
  const match=/^需求方：([^\r\n]+)\r?\n期望日期：(\d{4}-\d{2}-\d{2})(?:\r?\n|$)/.exec(issue.body||'');
  if(!match||!Number.isFinite(Date.parse(match[2])))continue;
- const override=rows.find(x=>x.id==='issue-'+issue.number);
- if(override?.deleted)continue;
- const wanted=override?.wanted||match[2],day=slot(items,wanted);
- items.push({id:'issue-'+issue.number,title:issue.title.slice('[设计需求] '.length).trim(),owner:match[1],wanted,note:issue.body.slice(match[0].length).trim(),...override,day,link:issue.html_url});
+ requests.push({id:'issue-'+issue.number,title:issue.title.slice('[设计需求] '.length).trim(),owner:match[1],wanted:match[2],note:issue.body.slice(match[0].length).trim(),link:issue.html_url});
  }
  url=r.headers.get('link')?.match(/<([^>]+)>; rel="next"/)?.[1];
+ }
+ return requests;
+}
+function combine(rows,issues){
+ const items=rows.filter(x=>!x.id.startsWith('issue-'));
+ for(const issue of issues){
+  const override=rows.find(x=>x.id===issue.id);
+  if(override?.deleted)continue;
+  const task={...issue,...override};
+  items.push({...task,day:slot(items,task.wanted)});
  }
  return items;
 }
@@ -51,7 +78,7 @@ async function mergeIssues(rows,token){
 export async function writeTask({form,original,deleting,token}){
  const {rows,sha}=await readFile(token);
  const directDelete=deleting&&!original.id.startsWith('issue-');
- const current=directDelete?rows:await mergeIssues(rows,token);
+ const current=directDelete?rows:combine(rows,await loadIssues(token));
  const existing=original&&current.find(x=>x.id===original.id);
  if(original&&(!existing||['title','owner','wanted','note','day'].some(k=>existing[k]!==original[k])))throw Error('此需求已变更，请关闭窗口并重新打开');
  const id=original?.id||crypto.randomUUID();
@@ -69,5 +96,5 @@ export async function writeTask({form,original,deleting,token}){
  const content=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
  await githubRequest(file,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({branch,sha,content,message:deleting?'Remove scheduled request':'Save scheduled request'})});
  if(directDelete)return {removed:id,id};
- return {items:await mergeIssues(remaining).catch(()=>deleting?current.filter(x=>x.id!==id):[...current.filter(x=>x.id!==id),saved]),id};
+ return {items:await loadIssues(token).then(issues=>combine(remaining,issues)).catch(()=>deleting?current.filter(x=>x.id!==id):[...current.filter(x=>x.id!==id),saved]),id};
 }

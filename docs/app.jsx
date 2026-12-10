@@ -25,8 +25,28 @@ function App(){const [items,setItems]=useState([]),[selected,select]=useState(TO
 const inputToken=useRef(null),token=useRef(''),original=useRef(null),version=useRef(0);
 const [authorized,authorize]=useState(false),[error,setError]=useState('');
 function credential(){return role==='设计师'&&!authorized&&<label>设计师授权令牌<input ref={inputToken} type="password" autoComplete="off" placeholder="粘贴完整的 github_pat_… 令牌" onChange={e=>{token.current=e.target.value.trim()}}/><small>请选择 design-scheduler 仓库，生成令牌后复制完整字符，粘贴到这里再点确认。 <a href="https://github.com/settings/personal-access-tokens/new?name=Forma-Schedule&target_name=1310663844-cell&contents=write" target="_blank" rel="noreferrer">创建令牌</a></small></label>}
-function refresh(){const seq=++version.current;schedule().then(data=>{if(seq===version.current)setItems(data)}).catch(()=>msg('暂时无法同步 GitHub 排期，请稍后刷新'))}
-useEffect(()=>{refresh();const t=setInterval(refresh,180000);window.addEventListener('focus',refresh);return()=>{clearInterval(t);window.removeEventListener('focus',refresh)}},[]);
+const pending=useRef(false),lastRefresh=useRef(0),[syncWarning,setSyncWarning]=useState('');
+async function refresh(){
+ if(pending.current)return;
+ const seq=++version.current;
+ pending.current=true;lastRefresh.current=Date.now();
+ let loaded=false;
+ try{
+  const data=await schedule(token.current,rows=>{
+   loaded=true;if(seq===version.current)setItems(rows);
+  });
+  if(seq===version.current){setItems(data);setSyncWarning('')}
+ }catch{
+  if(seq===version.current)setSyncWarning(loaded?'排期已加载，GitHub 提交的需求可能尚未更新。':'排期未能更新，请检查网络后重试。');
+ }finally{pending.current=false}
+}
+useEffect(()=>{
+ refresh();
+ const onFocus=()=>{if(Date.now()-lastRefresh.current>30000)refresh()};
+ const t=setInterval(refresh,180000);
+ window.addEventListener('focus',onFocus);
+ return()=>{clearInterval(t);window.removeEventListener('focus',onFocus)};
+},[]);
 useEffect(()=>{if(!message)return;const t=setTimeout(()=>msg(''),3500);return()=>clearTimeout(t)},[message]);
 useEffect(()=>{const f=e=>{if(e.key==='Escape'&&!busy){edit(null);del(null);toggle(false)}};window.addEventListener('keydown',f);return()=>window.removeEventListener('keydown',f)},[busy]);
 function choose(d){select(d);setMonth(d.slice(0,7))}
@@ -55,7 +75,7 @@ function actions(x){return role==='设计师'&&<span className="actions"><button
 return <><header><div className="brand"><span className="brandmark"><i/><i/><i/></span>Forma Studio</div><span className="divider"/><span className="work">设计工作台</span><div className="rolebox"><button className="role" onClick={()=>toggle(!menu)}><span className="avatar"><UserRound size={14}/></span>{role}视图<ChevronDown size={13}/></button>{menu&&<div className="dropdown">{['设计师','需求方'].map(x=><button key={x} onClick={()=>{setRole(x);toggle(false);if(x!==role){token.current='';authorize(false)}}}>{x}视图 {role===x&&<Check size={14}/>}</button>)}</div>}</div></header>
 <main><section className="hero"><div><div className="eyebrow"><b/> DESIGN SCHEDULE</div><h1>设计排期工作台</h1><p>查看设计排期、管理需求，让每一个项目有序进行。</p></div><Sculpture/></section>
 <div className="toolbar"><div className="switch">{[['calendar',CalendarDays,'排期日历'],['list',List,'需求列表']].map(([k,I,t])=><button key={k} className={view===k?'active':''} onClick={()=>setView(k)}><I size={16}/>{t}</button>)}</div><button className="black" onClick={create}><Plus size={17}/>添加需求</button></div>
-<div className="layout"><section className="panel calendar"><div className="calhead"><div className="month"><h2>{month.slice(0,4)}年{Number(month.slice(5))}月</h2><small>{new Date(start+'T12:00Z').toLocaleDateString('en-US',{month:'long'}).toUpperCase()}</small></div><div className="nav"><button aria-label="上个月" onClick={()=>move(-1)}><ChevronLeft size={16}/></button><button onClick={()=>choose(TODAY)}>今天</button><button aria-label="下个月" onClick={()=>move(1)}><ChevronRight size={16}/></button></div></div>
+{syncWarning&&<div role="status" className="sync-warning">{syncWarning}<button onClick={refresh}>重试同步</button></div>}<div className="layout"><section className="panel calendar"><div className="calhead"><div className="month"><h2>{month.slice(0,4)}年{Number(month.slice(5))}月</h2><small>{new Date(start+'T12:00Z').toLocaleDateString('en-US',{month:'long'}).toUpperCase()}</small></div><div className="nav"><button aria-label="上个月" onClick={()=>move(-1)}><ChevronLeft size={16}/></button><button onClick={()=>choose(TODAY)}>今天</button><button aria-label="下个月" onClick={()=>move(1)}><ChevronRight size={16}/></button></div></div>
 {view==='calendar'?<><div className="week">{weekdays.map(d=><span key={d}>周{d}</span>)}</div><div className="grid">{cells.map(d=>{const entries=items.filter(x=>x.day===d);return <button key={d} onClick={()=>choose(d)} className={'cell '+(d===selected?'selected ':'')+(d.slice(0,7)!==month?'muted ':'')+(d===TODAY?'today':'')}><div className="date"><b>{Number(d.slice(8))}</b>{d===TODAY&&<em>今天</em>}</div>{entries.map(x=><span className="chip" style={colors.get(x.id)} key={x.id}><i/>{x.title}</span>)}</button>})}</div></>:<div className="listview"><label className="search"><Search size={16}/><input placeholder="搜索本月需求或需求方" value={search} onChange={e=>query(e.target.value)}/></label>{monthly.filter(x=>(x.title+x.owner).includes(search)).sort((a,b)=>a.day.localeCompare(b.day)).map(x=><div className="listrow" style={colors.get(x.id)} key={x.id}><button onClick={()=>choose(x.day)}>{x.title}<small>{short(x.day)} · {x.owner}</small></button>{actions(x)}</div>)}{!monthly.some(x=>(x.title+x.owner).includes(search))&&<p>暂无匹配需求</p>}</div>}
 <div className="calfoot"><span><i className="dot"/>已排期</span><span><i className="emptydot"/>空闲</span><span className="total">本月共 {monthly.length} 项需求</span></div></section>
 <aside><section className="panel detail"><div className="sidehead"><CalendarDays size={17}/><strong>当日排期</strong><small>DAILY</small></div><div className="daytitle">{short(selected)}<span>{weekday(selected)}</span></div><div className="capacity"><span>席位占用</span><b>{daily.length} <em>/ 2</em></b></div><div className="bars">{[0,1].map(n=><i key={n} className={daily.length>n?'on':''}/>)}</div><div className="cards">{daily.map((x,i)=><article style={colors.get(x.id)} key={x.id}><div className="cardtop"><span>席位 0{i+1}</span>{actions(x)}</div><h3>{x.title}</h3><div className="owner"><UserRound size={12}/>{x.owner}</div>{x.note&&<p>{x.note}</p>}</article>)}{!daily.length&&<p className="empty">当日暂无需求，可预约 2 个席位。</p>}</div></section>

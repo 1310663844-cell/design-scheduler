@@ -4,3 +4,5 @@
 .chip i{background:hsl(var(--task-hue) 27% 45%)}
 .cards article{border-left:3px solid hsl(var(--task-hue) 30% 56%);background:hsl(var(--task-hue) 25% 97%)}
 .listrow>button{border-left:3px solid hsl(var(--task-hue) 30% 56%);padding-left:10px}
+
+.sync-warning{font-size:13px;margin:0 0 12px;color:#56574f}.sync-warning button{text-decoration:underline;margin-left:8px}
