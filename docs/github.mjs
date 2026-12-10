@@ -3,9 +3,20 @@ export const repo='https://github.com/1310663844-cell/design-scheduler';
 const api='https://api.github.com/repos/1310663844-cell/design-scheduler';
 const file=api+'/contents/docs/requests.json';
 const branch='forma-pages';
+async function githubRequest(url,options={}){
+ let response;
+ try{response=await fetch(url,{...options,signal:AbortSignal.timeout(20000)})}
+ catch{throw Error(options.method==='PUT'?'连接中断，请刷新排期核对结果后再重试。':'连接 GitHub 超时，请检查网络后再试。')}
+ if(response.ok)return response;
+ if(response.status===401)throw Error('GitHub 未接受这个令牌（401）。请重新生成并复制完整令牌。');
+ if(response.headers.get('x-ratelimit-remaining')==='0')throw Error('GitHub 请求次数已达上限，请稍后重试。');
+ if(response.status===403||response.status===404)throw Error('GitHub 拒绝访问（'+response.status+'）。请确认令牌选择了 design-scheduler 仓库，并授予 Contents 读写权限。');
+ if(response.status===409)throw Error('排期刚刚发生变化，请刷新后再试。');
+ throw Error('GitHub 返回 '+response.status+'，请刷新排期后再试。');
+}
 async function readFile(token){
  const headers=token?{Authorization:'Bearer '+token}:{};
- const response=await fetch(file+'?ref='+branch,{headers,cache:'no-store'});
+ const response=await githubRequest(file+'?ref='+branch,{headers,cache:'no-store'});
  if(!response.ok)throw new Error(response.status===401?'授权令牌无效或已过期':'无法读取排期，请稍后重试');
  const {sha,content}=await response.json();
  const bytes=Uint8Array.from(atob(content),c=>c.charCodeAt(0));
@@ -16,11 +27,11 @@ export function draft(form){
  return repo+'/issues/new?'+params;
 }
 export async function schedule(){return mergeIssues((await readFile()).rows)}
-async function mergeIssues(rows){
+async function mergeIssues(rows,token){
  const items=rows.filter(x=>!x.id.startsWith('issue-'));
  let url=api+'/issues?state=open&sort=created&direction=asc&per_page=100';
  while(url){
- const r=await fetch(url);
+ const r=await githubRequest(url,{headers:token&&new URL(url).origin==='https://api.github.com'?{Authorization:'Bearer '+token}:{}});
  if(!r.ok)throw Error();
  const issues=await r.json();
  for(const issue of issues){
@@ -39,7 +50,8 @@ async function mergeIssues(rows){
 
 export async function writeTask({form,original,deleting,token}){
  const {rows,sha}=await readFile(token);
- const current=await mergeIssues(rows);
+ const directDelete=deleting&&!original.id.startsWith('issue-');
+ const current=directDelete?rows:await mergeIssues(rows,token);
  const existing=original&&current.find(x=>x.id===original.id);
  if(original&&(!existing||['title','owner','wanted','note','day'].some(k=>existing[k]!==original[k])))throw Error('此需求已变更，请关闭窗口并重新打开');
  const id=original?.id||crypto.randomUUID();
@@ -55,7 +67,7 @@ export async function writeTask({form,original,deleting,token}){
  }
  const bytes=new TextEncoder().encode(JSON.stringify(remaining,null,2));
  const content=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
- const result=await fetch(file,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({branch,sha,content,message:deleting?'Remove scheduled request':'Save scheduled request'})});
- if(!result.ok)throw Error(result.status===409?'排期刚刚发生变更，请重试':result.status===401||result.status===403||result.status===404?'请检查令牌有效期和此仓库的 Contents 读写权限':'保存失败，请重新查看排期后重试');
+ await githubRequest(file,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({branch,sha,content,message:deleting?'Remove scheduled request':'Save scheduled request'})});
+ if(directDelete)return {removed:id,id};
  return {items:await mergeIssues(remaining).catch(()=>deleting?current.filter(x=>x.id!==id):[...current.filter(x=>x.id!==id),saved]),id};
 }
